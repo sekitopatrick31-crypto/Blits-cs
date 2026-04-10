@@ -21,14 +21,14 @@ import { supabase } from "./supabaseClient";
 // 🔥 Firebase RTDB Setup (UPDATED)
 // -------------------------------------------------------
 const firebaseConfig = {
-  apiKey: "AIzaSyDV1J8539BjyDuwGvf4yo_2ulf0qhlSoq0",
-  authDomain: "stacks2-782f1.firebaseapp.com",
-  databaseURL: "https://stacks2-782f1-default-rtdb.firebaseio.com",
-  projectId: "stacks2-782f1",
-  storageBucket: "stacks2-782f1.firebasestorage.app",
-  messagingSenderId: "442820507610",
-  appId: "1:442820507610:web:e8ff17fc97319b2935f2e3",
-  measurementId: "G-687CEK6XPX",
+  apiKey: "AIzaSyCl8oU-ivOVRczs-5-O_b3MWxp9-x135C8",
+  authDomain: "blitz-1a.firebaseapp.com",
+  projectId: "blitz-1a",
+  storageBucket: "blitz-1a.firebasestorage.app",
+  messagingSenderId: "413811280853",
+  appId: "1:413811280853:web:dd47f88ddbe70cd6e98b5c",
+  databaseURL: "https://blitz-1a-default-rtdb.firebaseio.com",
+  measurementId: "G-KF5F4WM6FB",
 };
 
 const app = initializeApp(firebaseConfig);
