@@ -48,7 +48,7 @@ export default function Welcome() {
       >
         <div className="profile">
           <img
-            src="/Blits.png"
+            src="/Digital Cs.png"
             alt="Stacks Logo"
             className="avatar"
           />
