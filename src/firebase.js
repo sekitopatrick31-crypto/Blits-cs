@@ -1,3 +1,4 @@
+
 /**
  * firebase.js — Realtime Database + Supabase Uploads
  * No Firebase Storage is used.
@@ -18,24 +19,24 @@ import {
 import { supabase } from "./supabaseClient";
 
 // -------------------------------------------------------
-// 🔥 Firebase RTDB Setup (UPDATED)
+// FIREBASE RTDB SETUP — NEW PROJECT
 // -------------------------------------------------------
 const firebaseConfig = {
-  apiKey: "AIzaSyCl8oU-ivOVRczs-5-O_b3MWxp9-x135C8",
-  authDomain: "blitz-1a.firebaseapp.com",
-  projectId: "blitz-1a",
-  storageBucket: "blitz-1a.firebasestorage.app",
-  messagingSenderId: "413811280853",
-  appId: "1:413811280853:web:dd47f88ddbe70cd6e98b5c",
-  databaseURL: "https://blitz-1a-default-rtdb.firebaseio.com",
-  measurementId: "G-KF5F4WM6FB",
+  apiKey: "AIzaSyBZ71O4kdjgJD9FHvVZ7bX1UOG4oSdBxKM",
+  authDomain: "blits-f2985.firebaseapp.com",
+  projectId: "blits-f2985",
+  storageBucket: "blits-f2985.firebasestorage.app",
+  messagingSenderId: "386899176990",
+  appId: "1:386899176990:web:85c8d4bcd3951590ee080f",
+  databaseURL: "https://blits-f2985-default-rtdb.firebaseio.com/",
+  measurementId: "G-BWX3ELL5VZ",
 };
 
 const app = initializeApp(firebaseConfig);
 export const db = getDatabase(app);
 
 // -------------------------------------------------------
-// HELPERS (🔥 FIXED ONLY THIS)
+// HELPERS
 // -------------------------------------------------------
 export function buildTextMessage(text, sender) {
   return {
@@ -58,7 +59,7 @@ export function buildFileMessage(sender, url, fileType, fileName) {
 }
 
 // -------------------------------------------------------
-// 🔥 SEND TEXT OR FILE MESSAGE
+// SEND TEXT OR FILE MESSAGE
 // -------------------------------------------------------
 export async function pushMessage(userId, message) {
   if (!userId) throw new Error("Missing userId");
@@ -86,7 +87,7 @@ export async function pushMessage(userId, message) {
 }
 
 // -------------------------------------------------------
-// 📤 UPLOAD FILE VIA SUPABASE & SAVE MESSAGE
+// UPLOAD FILE VIA SUPABASE & SAVE MESSAGE
 // -------------------------------------------------------
 export async function pushMessageWithFile(userId, file, { sender }) {
   try {
@@ -147,7 +148,9 @@ export function subscribeToMessages(userId, onChange) {
 
 export function subscribeToConversationMeta(onChange) {
   const r = dbRef(db, "meta/conversations");
+
   const listener = (snap) => onChange(snap.val() || {});
+
   onValue(r, listener);
   return () => dbOff(r, "value", listener);
 }
