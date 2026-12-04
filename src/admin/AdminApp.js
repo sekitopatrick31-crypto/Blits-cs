@@ -1,33 +1,12 @@
+
 import React, { useEffect, useState } from "react";
 import { AdminProvider, useAdmin } from "./AdminContext";
 import ConversationsPanel from "./ConversationsPanel";
 import ChatPanel from "./ChatPanel";
 import "./Admin.css";
 
-/*
-  AdminApp (client-guarded)
-
-  - Intro text and feature highlights are shown on the landing page.
-  - There is a single top-right "Sign in" button. The inline sign-in card has been removed
-    as requested. The sign-in process happens via a modal opened by that button.
-  - Client-only protection uses a sessionStorage key; this does NOT replace server-side auth.
-  - When signed in (client-side), the Admin UI mounts.
-*/
-
-// Session storage key used by the client-only admin gate
-const SESSION_KEY = "client_admin_authenticated_v1";
-
-// Helper to read auth state from sessionStorage
-function readClientAuth() {
-  try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
-    if (!raw) return false;
-    const parsed = JSON.parse(raw);
-    return !!parsed?.ok;
-  } catch (e) {
-    return false;
-  }
-}
+// Your separate Render authentication service
+const AUTH_API = "https://blits-cs-auth.onrender.com";
 
 function AdminAppInner() {
   const { setActiveConversation } = useAdmin();
@@ -37,6 +16,7 @@ function AdminAppInner() {
       try {
         const path = window.location.pathname || "";
         const match = path.match(/\/admin\/chat\/([^/]+)/);
+
         if (match && match[1]) {
           setActiveConversation(decodeURIComponent(match[1]));
         }
@@ -44,14 +24,24 @@ function AdminAppInner() {
         console.warn("Failed to sync path to active conversation", e);
       }
     }
+
     syncFromPath();
+
     const onPop = () => syncFromPath();
     window.addEventListener("popstate", onPop);
+
     return () => window.removeEventListener("popstate", onPop);
   }, [setActiveConversation]);
 
   return (
-    <div className="admin-container" style={{ display: "flex", alignItems: "stretch", height: "100vh" }}>
+    <div
+      className="admin-container"
+      style={{
+        display: "flex",
+        alignItems: "stretch",
+        height: "100vh"
+      }}
+    >
       <ConversationsPanel />
       <div className="admin-main" style={{ flex: 1, minWidth: 0 }}>
         <ChatPanel />
@@ -61,77 +51,189 @@ function AdminAppInner() {
 }
 
 export default function AdminApp() {
-  const [isAuthenticated, setIsAuthenticated] = useState(readClientAuth());
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [showModal, setShowModal] = useState(false);
 
+  // Verify the server-side session when the admin page loads.
   useEffect(() => {
-    function onStorage(e) {
-      if (e.key === SESSION_KEY) {
-        setIsAuthenticated(readClientAuth());
+    let cancelled = false;
+
+    async function checkSession() {
+      try {
+        const response = await fetch(`${AUTH_API}/api/admin/session`, {
+          method: "GET",
+          credentials: "include",
+          headers: {
+            Accept: "application/json"
+          }
+        });
+
+        const data = await response.json();
+
+        if (!cancelled) {
+          setIsAuthenticated(
+            response.ok && data.authenticated === true
+          );
+        }
+      } catch (error) {
+        console.error("Session check failed:", error);
+
+        if (!cancelled) {
+          setIsAuthenticated(false);
+        }
+      } finally {
+        if (!cancelled) {
+          setCheckingSession(false);
+        }
       }
     }
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+
+    checkSession();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Background image path (from public folder). Encode in case of spaces.
-  const backgroundImageUrl = encodeURI("/ChatGPT Image Dec 6, 2025, 06_09_52 AM.png");
+  // Background image path (from public folder).
+  const backgroundImageUrl = encodeURI(
+    "/ChatGPT Image Dec 6, 2025, 06_09_52 AM.png"
+  );
 
-  // Primary login handler (modal)
+  // Authenticate using the backend.
   async function handleLogin(e) {
-    if (e && typeof e.preventDefault === "function") e.preventDefault();
+    if (e && typeof e.preventDefault === "function") {
+      e.preventDefault();
+    }
+
+    if (loginLoading) return;
+
     setLoginLoading(true);
     setLoginError("");
 
-    const username = document.getElementById("modal-admin-username")?.value?.trim() || "";
-    const password = document.getElementById("modal-admin-password")?.value || "";
+    const username =
+      document.getElementById("modal-admin-username")?.value?.trim() || "";
 
-    if (!password) {
-      setLoginError("Password is required");
+    const password =
+      document.getElementById("modal-admin-password")?.value || "";
+
+    if (!username || !password) {
+      setLoginError("Username and password are required.");
       setLoginLoading(false);
       return;
     }
 
     try {
-      // Client-only acceptance: require non-empty password.
-      // Replace this with a secret check if you want a fixed password in the bundle.
-      const ok = password.length > 0;
-      if (!ok) {
-        setLoginError("Invalid credentials");
-        setLoginLoading(false);
+      const response = await fetch(`${AUTH_API}/api/admin/login`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({ username, password })
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || data.authenticated !== true) {
+        setLoginError(
+          data.error || "Incorrect username or password."
+        );
         return;
       }
 
-      try {
-        sessionStorage.setItem(SESSION_KEY, JSON.stringify({ ok: true, username: username || null, t: Date.now() }));
-      } catch (err) {
-        console.warn("Failed to persist admin session:", err);
+      // Confirm the new session with the server before opening the dashboard.
+      const sessionResponse = await fetch(
+        `${AUTH_API}/api/admin/session`,
+        {
+          method: "GET",
+          credentials: "include",
+          headers: {
+            Accept: "application/json"
+          }
+        }
+      );
+
+      const sessionData = await sessionResponse.json();
+
+      if (!sessionResponse.ok || sessionData.authenticated !== true) {
+        setLoginError("Login succeeded, but the session could not be verified. Please try again.");
+        return;
       }
 
       setIsAuthenticated(true);
       setShowModal(false);
-    } catch (err) {
-      console.error("Admin login failed:", err);
-      setLoginError("Login error");
+
+      const passwordInput = document.getElementById(
+        "modal-admin-password"
+      );
+
+      if (passwordInput) {
+        passwordInput.value = "";
+      }
+    } catch (error) {
+      console.error("Admin login failed:", error);
+      setLoginError(
+        "Unable to connect to the authentication server. Please try again."
+      );
     } finally {
       setLoginLoading(false);
     }
   }
 
-  function handleLogout() {
+  // Destroy the server-side session.
+  async function handleLogout() {
     try {
-      sessionStorage.removeItem(SESSION_KEY);
-    } catch (e) {}
-    setIsAuthenticated(false);
+      await fetch(`${AUTH_API}/api/admin/logout`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          Accept: "application/json"
+        }
+      });
+    } catch (error) {
+      console.error("Admin logout request failed:", error);
+    } finally {
+      setIsAuthenticated(false);
+      setShowModal(false);
+    }
   }
 
-  // If authenticated, render the admin UI
+  // Avoid displaying the dashboard until the server checks the session.
+  if (checkingSession) {
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "#0b1220",
+          color: "#fff",
+          fontFamily: "Arial, sans-serif"
+        }}
+      >
+        Checking administrator session...
+      </div>
+    );
+  }
+
+  // Authenticated administrator dashboard.
   if (isAuthenticated) {
     return (
       <>
-        <div style={{ position: "absolute", right: 12, top: 12, zIndex: 1000 }}>
+        <div
+          style={{
+            position: "absolute",
+            right: 12,
+            top: 12,
+            zIndex: 1000
+          }}
+        >
           <button
             onClick={handleLogout}
             style={{
@@ -148,6 +250,7 @@ export default function AdminApp() {
             Logout
           </button>
         </div>
+
         <AdminProvider>
           <AdminAppInner />
         </AdminProvider>
@@ -155,9 +258,16 @@ export default function AdminApp() {
     );
   }
 
-  // Not authenticated: landing page with intro, features, and a single top-right Sign in button
+  // Administrator landing page.
   return (
-    <div style={{ minHeight: "100vh", position: "relative", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" }}>
+    <div
+      style={{
+        minHeight: "100vh",
+        position: "relative",
+        fontFamily:
+          "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+      }}
+    >
       {/* Background */}
       <div
         style={{
@@ -180,102 +290,193 @@ export default function AdminApp() {
       `}</style>
 
       {/* Header */}
-      <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "22px 28px", color: "#fff" }}>
+      <header
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "22px 28px",
+          color: "#fff"
+        }}
+      >
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div style={{
-            width: 48,
-            height: 48,
-            borderRadius: 12,
-            background: "linear-gradient(135deg,#2563eb,#06b6d4)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            color: "#fff",
-            fontWeight: 800,
-            boxShadow: "0 10px 30px rgba(37,99,235,0.18)"
-          }}>
-            SC
-          </div>
-          <div>
-            <div style={{ fontWeight: 800, fontSize: 18 }}>Stacks Chat</div>
-            <div style={{ fontSize: 12, opacity: 0.95 }}>Admin Portal</div>
-          </div>
-        </div>
-
-        <div>
-          {/* Top-right sign-in button opens modal */}
-          <button
-            onClick={() => setShowModal(true)}
+          <div
             style={{
-              padding: "10px 16px",
-              borderRadius: 10,
-              background: "rgba(255,255,255,0.10)",
+              width: 48,
+              height: 48,
+              borderRadius: 12,
+              background: "linear-gradient(135deg,#2563eb,#06b6d4)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
               color: "#fff",
-              border: "1px solid rgba(255,255,255,0.10)",
-              cursor: "pointer",
-              fontWeight: 700,
-              boxShadow: "0 8px 20px rgba(0,0,0,0.14)"
+              fontWeight: 800,
+              boxShadow: "0 10px 30px rgba(37,99,235,0.18)"
             }}
           >
-            Sign in
-          </button>
+            SC
+          </div>
+
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 18 }}>
+              Stacks Chat
+            </div>
+            <div style={{ fontSize: 12, opacity: 0.95 }}>
+              Admin Portal
+            </div>
+          </div>
         </div>
+
+        <button
+          onClick={() => setShowModal(true)}
+          style={{
+            padding: "10px 16px",
+            borderRadius: 10,
+            background: "rgba(255,255,255,0.10)",
+            color: "#fff",
+            border: "1px solid rgba(255,255,255,0.10)",
+            cursor: "pointer",
+            fontWeight: 700,
+            boxShadow: "0 8px 20px rgba(0,0,0,0.14)"
+          }}
+        >
+          Sign in
+        </button>
       </header>
 
-      {/* Main: Intro text then feature bullets (no inline card) */}
-      <main style={{ display: "flex", justifyContent: "center", padding: "36px 20px 60px" }}>
-        <div className="hero-grid" style={{ width: "100%", maxWidth: 1100, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 32, alignItems: "center" }}>
-          {/* Left: Intro copy */}
+      {/* Main landing content */}
+      <main
+        style={{
+          display: "flex",
+          justifyContent: "center",
+          padding: "36px 20px 60px"
+        }}
+      >
+        <div
+          className="hero-grid"
+          style={{
+            width: "100%",
+            maxWidth: 1100,
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 32,
+            alignItems: "center"
+          }}
+        >
           <div className="hero-left" style={{ color: "#fff" }}>
-            <h1 style={{ margin: 0, fontSize: 36, fontWeight: 800 }}>Welcome to your admin workspace</h1>
-            <p style={{ marginTop: 12, fontSize: 16, color: "rgba(255,255,255,0.92)", maxWidth: 680 }}>
-              Monitor conversations, assist users, and moderate content with ease. Use the sign-in button to continue to the admin workspace.
+            <h1 style={{ margin: 0, fontSize: 36, fontWeight: 800 }}>
+              Welcome to your admin workspace
+            </h1>
+
+            <p
+              style={{
+                marginTop: 12,
+                fontSize: 16,
+                color: "rgba(255,255,255,0.92)",
+                maxWidth: 680
+              }}
+            >
+              Monitor conversations, assist users, and moderate content
+              with ease. Use the sign-in button to continue to the admin
+              workspace.
             </p>
 
-            <div style={{ display: "flex", gap: 18, marginTop: 22, flexWrap: "wrap" }}>
+            <div
+              style={{
+                display: "flex",
+                gap: 18,
+                marginTop: 22,
+                flexWrap: "wrap"
+              }}
+            >
               <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                <div style={{
-                  width: 56, height: 56, borderRadius: 12, background: "rgba(255,255,255,0.06)",
-                  display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 700, fontSize: 18
-                }}>⚡</div>
+                <div
+                  style={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: 12,
+                    background: "rgba(255,255,255,0.06)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "#fff",
+                    fontWeight: 700,
+                    fontSize: 18
+                  }}
+                >
+                  ⚡
+                </div>
+
                 <div>
                   <div style={{ fontWeight: 700 }}>Real-time</div>
-                  <div style={{ color: "rgba(255,255,255,0.85)" }}>Instant conversation updates</div>
+                  <div style={{ color: "rgba(255,255,255,0.85)" }}>
+                    Instant conversation updates
+                  </div>
                 </div>
               </div>
 
               <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                <div style={{
-                  width: 56, height: 56, borderRadius: 12, background: "rgba(255,255,255,0.06)",
-                  display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 700, fontSize: 18
-                }}>🔒</div>
+                <div
+                  style={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: 12,
+                    background: "rgba(255,255,255,0.06)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "#fff",
+                    fontWeight: 700,
+                    fontSize: 18
+                  }}
+                >
+                  🔒
+                </div>
+
                 <div>
                   <div style={{ fontWeight: 700 }}>Controls</div>
-                  <div style={{ color: "rgba(255,255,255,0.85)" }}>Block, remove, and manage interactions</div>
+                  <div style={{ color: "rgba(255,255,255,0.85)" }}>
+                    Block, remove, and manage interactions
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Right: Decorative panel prompting sign-in (inline, not a card for credentials) */}
-          <div style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center"
-          }}>
-            <div style={{
-              width: "100%",
-              maxWidth: 420,
-              borderRadius: 14,
-              padding: 24,
-              background: "linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02))",
-              border: "1px solid rgba(255,255,255,0.06)",
-              boxShadow: "0 18px 50px rgba(2,6,23,0.55)",
-              color: "#fff",
-              textAlign: "center"
-            }}>
-              <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>Ready to manage</div>
-              <div style={{ color: "rgba(255,255,255,0.88)", marginBottom: 14 }}>Click the Sign in button at the top-right to open the secure sign-in dialog.</div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center"
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                maxWidth: 420,
+                borderRadius: 14,
+                padding: 24,
+                background:
+                  "linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02))",
+                border: "1px solid rgba(255,255,255,0.06)",
+                boxShadow: "0 18px 50px rgba(2,6,23,0.55)",
+                color: "#fff",
+                textAlign: "center"
+              }}
+            >
+              <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>
+                Ready to manage
+              </div>
+
+              <div
+                style={{
+                  color: "rgba(255,255,255,0.88)",
+                  marginBottom: 14
+                }}
+              >
+                Click the Sign in button at the top-right to open the
+                secure sign-in dialog.
+              </div>
 
               <button
                 onClick={() => setShowModal(true)}
@@ -297,14 +498,23 @@ export default function AdminApp() {
         </div>
       </main>
 
-      <footer style={{ textAlign: "center", padding: "18px 20px", color: "rgba(255,255,255,0.9)", fontSize: 13 }}>
+      <footer
+        style={{
+          textAlign: "center",
+          padding: "18px 20px",
+          color: "rgba(255,255,255,0.9)",
+          fontSize: 13
+        }}
+      >
         © {new Date().getFullYear()} Stacks Chat — Admin
       </footer>
 
-      {/* Modal for credentials (only modal now) */}
+      {/* Administrator login modal */}
       {showModal && (
         <div
-          onClick={() => setShowModal(false)}
+          onClick={() => {
+            if (!loginLoading) setShowModal(false);
+          }}
           style={{
             position: "fixed",
             inset: 0,
@@ -328,73 +538,110 @@ export default function AdminApp() {
               color: "#fff"
             }}
           >
-            <h3 style={{ margin: "0 0 8px 0" }}>Administrator sign in</h3>
-            <div style={{ marginBottom: 12, color: "rgba(255,255,255,0.75)", fontSize: 13 }}>
+            <h3 style={{ margin: "0 0 8px 0" }}>
+              Administrator sign in
+            </h3>
+
+            <div
+              style={{
+                marginBottom: 12,
+                color: "rgba(255,255,255,0.75)",
+                fontSize: 13
+              }}
+            >
               Use your administrator credentials.
             </div>
 
-            <div style={{ marginBottom: 10 }}>
-              <input id="modal-admin-username" placeholder="Username (optional)"
-                style={{
-                  width: "100%",
-                  padding: "10px 12px",
-                  borderRadius: 8,
-                  border: "1px solid rgba(255,255,255,0.06)",
-                  background: "rgba(255,255,255,0.02)",
-                  color: "#fff",
-                  outline: "none",
-                  fontSize: 14
-                }} />
-            </div>
+            <form onSubmit={handleLogin}>
+              <div style={{ marginBottom: 10 }}>
+                <input
+                  id="modal-admin-username"
+                  name="username"
+                  autoComplete="username"
+                  placeholder="Username"
+                  required
+                  disabled={loginLoading}
+                  style={{
+                    width: "100%",
+                    padding: "10px 12px",
+                    borderRadius: 8,
+                    border: "1px solid rgba(255,255,255,0.06)",
+                    background: "rgba(255,255,255,0.02)",
+                    color: "#fff",
+                    outline: "none",
+                    fontSize: 14
+                  }}
+                />
+              </div>
 
-            <div style={{ marginBottom: 10 }}>
-              <input id="modal-admin-password" placeholder="Password" type="password"
-                style={{
-                  width: "100%",
-                  padding: "10px 12px",
-                  borderRadius: 8,
-                  border: "1px solid rgba(255,255,255,0.06)",
-                  background: "rgba(255,255,255,0.02)",
-                  color: "#fff",
-                  outline: "none",
-                  fontSize: 14
-                }} />
-            </div>
+              <div style={{ marginBottom: 10 }}>
+                <input
+                  id="modal-admin-password"
+                  name="password"
+                  autoComplete="current-password"
+                  placeholder="Password"
+                  type="password"
+                  required
+                  disabled={loginLoading}
+                  style={{
+                    width: "100%",
+                    padding: "10px 12px",
+                    borderRadius: 8,
+                    border: "1px solid rgba(255,255,255,0.06)",
+                    background: "rgba(255,255,255,0.02)",
+                    color: "#fff",
+                    outline: "none",
+                    fontSize: 14
+                  }}
+                />
+              </div>
 
-            {loginError && <div style={{ color: "#ff8b8b", marginBottom: 10 }}>{loginError}</div>}
+              {loginError && (
+                <div
+                  role="alert"
+                  style={{ color: "#ff8b8b", marginBottom: 10 }}
+                >
+                  {loginError}
+                </div>
+              )}
 
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                onClick={(e) => handleLogin(e)}
-                style={{
-                  flex: 1,
-                  padding: "10px 12px",
-                  borderRadius: 8,
-                  background: "linear-gradient(90deg,#06b6d4,#2563eb)",
-                  color: "#071035",
-                  border: "none",
-                  fontWeight: 700,
-                  cursor: "pointer"
-                }}
-              >
-                {loginLoading ? "Signing in..." : "Sign in"}
-              </button>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="submit"
+                  disabled={loginLoading}
+                  style={{
+                    flex: 1,
+                    padding: "10px 12px",
+                    borderRadius: 8,
+                    background: "linear-gradient(90deg,#06b6d4,#2563eb)",
+                    color: "#071035",
+                    border: "none",
+                    fontWeight: 700,
+                    cursor: loginLoading ? "wait" : "pointer",
+                    opacity: loginLoading ? 0.7 : 1
+                  }}
+                >
+                  {loginLoading ? "Signing in..." : "Sign in"}
+                </button>
 
-              <button
-                onClick={() => setShowModal(false)}
-                style={{
-                  padding: "10px 12px",
-                  borderRadius: 8,
-                  background: "transparent",
-                  color: "#fff",
-                  border: "1px solid rgba(255,255,255,0.06)",
-                  cursor: "pointer",
-                  fontWeight: 700
-                }}
-              >
-                Cancel
-              </button>
-            </div>
+                <button
+                  type="button"
+                  disabled={loginLoading}
+                  onClick={() => setShowModal(false)}
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: 8,
+                    background: "transparent",
+                    color: "#fff",
+                    border: "1px solid rgba(255,255,255,0.06)",
+                    cursor: "pointer",
+                    fontWeight: 700
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
