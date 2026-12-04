@@ -42,7 +42,7 @@ function formatTime(ts) {
 const DEFAULT_GLOBAL_PASSWORD = "Chat-with-us"; // CHANGE THIS
 const ADMIN_USERS = [
   // Optional admin users (username + password). CHANGE these before production.
-  { username: "Stacks2026", password: "@Cs-Channel-manjun" }, // CHANGE THIS
+  { username: "Blits-admin@2026", password: "@Cs-Channel-digital-Blits" }, // CHANGE THIS
 ];
 
 // Session storage key used to persist the admin auth state in the browser session
